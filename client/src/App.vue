@@ -94,8 +94,19 @@
             dark
         >
             <v-app-bar-nav-icon @click.stop="drawer = !drawer" />
-            <v-toolbar-title>云剪贴板<span class="d-none d-sm-inline" v-if="$root.room">（房间：<abbr title="点击复制" style="cursor:pointer" @click="navigator.clipboard.writeText($root.room).then(() => $toast(`已复制房间名称：${$root.room}`).catch(err => $toast.error(`复制失败：${err}`)))">{{$root.room}}</abbr>）</span></v-toolbar-title>
+            <v-toolbar-title><router-link class="app-title-link" :to="{path: '/', query: {
+            room: $root.room
+            }
+                }">云剪贴板</router-link><span class="d-none d-sm-inline" v-if="$root.room">（房间：<abbr title="点击复制" style="cursor:pointer" @click="navigator.clipboard.writeText($root.room).then(() => $toast(`已复制房间名称：${$root.room}`).catch(err => $toast.error(`复制失败：${err}`)))">{{$root.room}}</abbr>）</span></v-toolbar-title>
             <v-spacer></v-spacer>
+            <v-tooltip left>
+                <template v-slot:activator="{ on }">
+                    <v-btn icon v-on="on" @click="openRoomInfo">
+                        <v-icon>{{mdiInformation}}</v-icon>
+                    </v-btn>
+                </template>
+                <span>房间信息</span>
+            </v-tooltip>
             <v-tooltip left>
                 <template v-slot:activator="{ on }">
                     <v-btn icon v-on="on" @click="clearAllDialog = true">
@@ -200,6 +211,44 @@
             </v-card>
         </v-dialog>
 
+        <v-dialog v-model="roomInfoDialog" max-width="360">
+            <v-card>
+                <v-card-title class="headline">房间信息</v-card-title>
+                <v-card-text>
+                    <p class="mb-4">扫描二维码可直接进入当前房间。</p>
+                    <div class="text-center mb-5">
+                        <v-img
+                            v-if="roomQrCode"
+                            :src="roomQrCode"
+                            alt="房间地址二维码"
+                            class="room-qrcode mx-auto"
+                            contain
+                            width="200"
+                            height="200"
+                        ></v-img>
+                    </div>
+                    <v-text-field
+                        :value="roomUrl"
+                        label="房间地址"
+                        readonly
+                        :append-icon="mdiContentCopy"
+                        @click:append="copyText(roomUrl, '房间地址')"
+                    ></v-text-field>
+                    <v-text-field
+                        :value="roomName"
+                        label="房间号"
+                        readonly
+                        :append-icon="mdiContentCopy"
+                        @click:append="copyText(roomName, '房间号')"
+                    ></v-text-field>
+                </v-card-text>
+                <v-card-actions>
+                    <v-spacer></v-spacer>
+                    <v-btn color="primary darken-1" text @click="roomInfoDialog = false">关闭</v-btn>
+                </v-card-actions>
+            </v-card>
+        </v-dialog>
+
         <v-dialog v-model="clearAllDialog" max-width="360">
             <v-card>
                 <v-card-title class="headline">清空剪贴板</v-card-title>
@@ -228,11 +277,21 @@
 .v-navigation-drawer >>> .v-navigation-drawer__border {
     pointer-events: none;
 }
+
+.room-qrcode {
+    border: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+.app-title-link {
+    color: inherit;
+    text-decoration: none;
+}
 </style>
 
 <script>
 import {
     mdiContentPaste,
+    mdiContentCopy,
     mdiDevices,
     mdiInformation,
     mdiLanConnect,
@@ -244,6 +303,8 @@ import {
     mdiPalette,
     mdiNotificationClearAll,
 } from '@mdi/js';
+import QRCode from 'qrcode';
+import router from './router';
 
 export default {
     data() {
@@ -251,7 +312,10 @@ export default {
             drawer: false,
             colorDialog: false,
             clearAllDialog: false,
+            roomInfoDialog: false,
+            roomQrCode: '',
             mdiContentPaste,
+            mdiContentCopy,
             mdiDevices,
             mdiInformation,
             mdiLanConnect,
@@ -265,7 +329,36 @@ export default {
             navigator,
         };
     },
+    computed: {
+        roomUrl() {
+            const { href } = this.$router.resolve({
+                path: '/',
+                query: this.$root.room ? { room: this.$root.room } : {},
+            });
+            return `${window.location.origin}${href}`;
+        },
+        roomName() {
+            return this.$root.room || '默认房间';
+        },
+    },
     methods: {
+        async openRoomInfo() {
+            try {
+                this.roomQrCode = await QRCode.toDataURL(this.roomUrl, {
+                    width: 200,
+                    margin: 1,
+                });
+                this.roomInfoDialog = true;
+            } catch (error) {
+                console.log(error);
+                this.$toast.error('生成房间二维码失败');
+            }
+        },
+        copyText(value, label) {
+            navigator.clipboard.writeText(value)
+                .then(() => this.$toast(`已复制${label}：${value}`))
+                .catch(error => this.$toast.error(`复制失败：${error}`));
+        },
         async clearAll() {
             try {
                 const files = this.$root.received.filter(e => e.type === 'file');
